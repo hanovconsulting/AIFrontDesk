@@ -1,12 +1,55 @@
 const OpenAI = require('openai');
 const config = require('../utils/config');
 const { log } = require('../utils/logger');
+const { get, set } = require('../utils/cache');
 
 const client = new OpenAI({ apiKey: config.openaiApiKey });
 
+// Fetch and analyze Texas Lottery Sales data for trends
+async function fetchTexasTrends() {
+  const cacheKey = 'texas-lottery-trends';
+  let cached = get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    // API: Texas Lottery Sales dataset (filter for recent fiscal year)
+    const response = await fetch('https://data.texas.gov/resource/beka-uwfq.json?$limit=500&$where=fiscal_year=2026');
+    const data = await response.json();
+
+    // Analyze: Group by month, calculate totals, detect spikes
+    const monthlySales = data.reduce((acc, item) => {
+      const date = new Date(item.fiscal_month_year);
+      const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      acc[monthKey] = (acc[monthKey] || 0) + parseFloat(item.total_sales || 0);
+      return acc;
+    }, {});
+
+    const months = Object.keys(monthlySales).sort();
+    const latest = months[months.length - 1];
+    const prev = months[months.length - 2];
+    const spike = prev && monthlySales[latest] > monthlySales[prev] * 1.2; // 20% increase
+
+    const trends = [{
+      keyword: 'Texas Lottery Sales Surge',
+      interest: spike ? 85 : 50,
+      related: ['Consumer Spending', 'Event-Driven Demand']
+    }];
+
+    set(cacheKey, trends, 3600000); // Cache for 1 hour
+    return trends;
+  } catch (error) {
+    log('error', 'Failed to fetch Texas trends', error);
+    return [];
+  }
+}
+
 async function generateBrainstorm({ industry, location, trends }) {
-  const trendContext = trends.length > 0
-    ? `Live trend data from Google Trends:\n${trends.map(t => `- "${t.keyword}" (interest: ${t.interest}/100${t.related.length ? ', related: ' + t.related.join(', ') : ''})`).join('\n')}`
+  // Fetch Texas-specific trends
+  const texasTrends = await fetchTexasTrends();
+  const allTrends = [...trends, ...texasTrends];
+
+  const trendContext = allTrends.length > 0
+    ? `Live trend data from Google Trends and Texas datasets:\n${allTrends.map(t => `- "${t.keyword}" (interest: ${t.interest}/100${t.related.length ? ', related: ' + t.related.join(', ') : ''})`).join('\n')}`
     : `No live trend data available. Use your knowledge of current industry trends.`;
 
   const prompt = `You are an AI business strategy advisor specializing in helping service businesses adopt AI automation.

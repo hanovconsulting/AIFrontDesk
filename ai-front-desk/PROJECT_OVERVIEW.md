@@ -67,12 +67,18 @@ The current focus is on HVAC-style service workflows (demo business: HVAC Lone S
 - Updates stats sticky notes
 - `resetCardOffsets()` — resets layout state via `/reset` endpoint
 
-### 6. Business Config (`src/config/business.js`)
+### 6. Brainstorm Integration (`src/integrations/brainstorm.js`)
+- Fetches live trends from Apify (Google Trends) and Texas datasets (e.g., lottery sales via data.texas.gov API)
+- Analyzes Texas data for spikes/trends (e.g., 20% sales increase indicating consumer spending surges)
+- Generates AI-powered brainstorm reports with trends, ideas, and local insights
+- Utilizes trends to seed ad generation in Ads2Lead, auto-filling prompts with localized themes
+
+### 7. Business Config (`src/config/business.js`)
 - Defines the active business identity served to the dashboard:
   - `name`, `industry`, `tagline`, column labels for the Kanban board
 - Currently configured for "HVAC Lone Star"
 
-### 7. Configuration and Logging
+### 8. Configuration and Logging
 - `src/utils/config.js` — loads and validates required environment variables
 - `src/utils/logger.js` — standard console logging helper
 
@@ -181,6 +187,7 @@ A separate React/Vite app that serves as the primary operator UI.
 - `src/integrations/ghl.js`
 - `src/integrations/miro.js`
 - `src/integrations/claude.js`
+- `src/integrations/brainstorm.js`
 - `src/prompts/intent-classifier.js`
 - `src/utils/config.js`
 - `src/utils/logger.js`
@@ -254,9 +261,10 @@ The system interprets urgency, service type, and time preference — books an ap
 - Trend-based ad generation using Apify data + AI copy
 
 ### Ad Generation Flow
-- Fetch trend data from Apify
-- Use AI to create ad copy tailored to business type and current demand signals
-- Deploy into GHL campaigns or email/SMS
+- Fetch trend data from Apify (Google Trends) and Texas Open Data Portal (e.g., lottery sales, mixed beverage receipts, health utilization stats)
+- Analyze Texas datasets for local patterns (e.g., sales spikes indicating event-driven demand or seasonal health trends)
+- Use AI (Claude/OpenAI) to create ad copy tailored to business type, current demand signals, and Texas-specific insights (e.g., "Celebrate Austin Nights" for lottery surges or "Prioritize Wellness" for health data spikes)
+- Deploy into GHL campaigns, email/SMS, or feed directly into Ads2Lead for video prompt auto-fill
 
 ### Product Vision
 - AI-first operations assistant for local businesses

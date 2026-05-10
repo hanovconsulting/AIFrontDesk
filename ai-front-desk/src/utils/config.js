@@ -26,5 +26,7 @@ module.exports = {
   miroAccessToken: process.env.MIRO_ACCESS_TOKEN,
   miroBoardId: process.env.MIRO_BOARD_ID,
   apifyApiToken: process.env.APIFY_API_TOKEN || null,
+  kieApiKey: process.env.KIE_API_KEY || null,
+  appBaseUrl: process.env.APP_BASE_URL || 'http://localhost:3000',
   port: process.env.PORT || 3000
 };

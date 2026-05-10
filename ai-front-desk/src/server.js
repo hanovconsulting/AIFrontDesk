@@ -1,5 +1,9 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const multer = require('multer');
 const { log } = require('./utils/logger');
 const config = require('./utils/config');
 let businessConfig = { ...require('./config/business') };
@@ -9,9 +13,30 @@ const { getTrends } = require('./integrations/apify');
 const { generateBrainstorm } = require('./integrations/brainstorm');
 const cache = require('./utils/cache');
 
+// ── Avatar upload setup ──────────────────────────────────────────────────────
+const uploadsDir = path.join(__dirname, '../../uploads');
+if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+
+const avatarStorage = multer.diskStorage({
+  destination: uploadsDir,
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+    cb(null, `${crypto.randomUUID()}${ext}`);
+  },
+});
+const avatarUpload = multer({
+  storage: avatarStorage,
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!file.mimetype.startsWith('image/')) return cb(new Error('Images only'));
+    cb(null, true);
+  },
+});
+
 const app = express();
 app.use(express.json());
 app.use(cors({ origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }));
+app.use('/uploads', express.static(uploadsDir));
 
 // SSE clients
 const sseClients = new Set();
@@ -129,6 +154,78 @@ app.post('/api/brainstorm', async (req, res) => {
   } catch (err) {
     log('error', 'Brainstorm endpoint error', err);
     res.status(500).json({ error: 'Failed to generate brainstorm' });
+  }
+});
+
+// ── Seedance 2 video generation (via kie.ai) ─────────────────────────────────
+
+app.post('/api/avatar-ad', avatarUpload.fields([
+  { name: 'firstFrame', maxCount: 1 },
+  { name: 'lastFrame',  maxCount: 1 },
+]), async (req, res) => {
+  if (!config.kieApiKey) return res.status(503).json({ error: 'KIE_API_KEY not configured' });
+
+  const { prompt = '', duration = '5', resolution = '720p' } = req.body;
+  if (!prompt.trim()) return res.status(400).json({ error: 'Prompt is required' });
+
+  const firstFrameFile = req.files?.firstFrame?.[0];
+  const lastFrameFile  = req.files?.lastFrame?.[0];
+
+  const input = {
+    prompt: prompt.trim(),
+    aspect_ratio: '9:16',
+    generate_audio: false,
+    duration: Math.min(15, Math.max(4, parseInt(duration, 10) || 5)),
+    resolution: ['480p', '720p', '1080p'].includes(resolution) ? resolution : '720p',
+  };
+
+  if (firstFrameFile) input.first_frame_url = `${config.appBaseUrl}/uploads/${firstFrameFile.filename}`;
+  if (lastFrameFile)  input.last_frame_url  = `${config.appBaseUrl}/uploads/${lastFrameFile.filename}`;
+
+  log('info', 'Seedance: creating task', { duration: input.duration, resolution: input.resolution, prompt: prompt.slice(0, 80) });
+
+  try {
+    const response = await fetch('https://api.kie.ai/api/v1/jobs/createTask', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.kieApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model: 'bytedance/seedance-2', input }),
+    });
+    const data = await response.json();
+    if (!response.ok || data.code !== 200) throw new Error(data.msg || 'KIE API error');
+    log('info', 'Seedance: task created', { taskId: data.data.taskId });
+    res.json({ taskId: data.data.taskId });
+  } catch (err) {
+    log('error', 'Seedance task creation failed', err);
+    res.status(500).json({ error: err.message || 'Failed to create video' });
+  }
+});
+
+app.get('/api/avatar-ad/:taskId', async (req, res) => {
+  if (!config.kieApiKey) return res.status(503).json({ error: 'KIE_API_KEY not configured' });
+  const { taskId } = req.params;
+  try {
+    const response = await fetch(
+      `https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`,
+      { headers: { Authorization: `Bearer ${config.kieApiKey}` } },
+    );
+    const data = await response.json();
+    if (!response.ok || data.code !== 200) throw new Error(data.msg || 'KIE API error');
+
+    const task = data.data;
+    let videoUrl = null;
+    if (task.resultJson) {
+      try {
+        const parsed = JSON.parse(task.resultJson);
+        videoUrl = parsed.resultUrls?.[0] || null;
+      } catch {}
+    }
+    res.json({ status: task.status, videoUrl });
+  } catch (err) {
+    log('error', 'Avatar ad poll failed', err);
+    res.status(500).json({ error: err.message });
   }
 });
 
